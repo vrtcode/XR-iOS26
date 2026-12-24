@@ -15,6 +15,7 @@ from .xs_audio_build import OUTPUT_SHA256 as AUDIO_SHA256
 from .xs_audio_runtime_build import OUTPUT_SHA256 as AUDIO_RUNTIME_SHA256
 from .xs_hardware_inputs import EXPECTED_SHA256 as HARDWARE_SHA256
 from .xs_peripheral_build import OUTPUT_SHA256 as PERIPHERAL_SHA256
+from .xs_sep_inputs import SOURCES as SEP_SOURCES
 from .xs_timing_inputs import PREFIX as TIMING_PREFIX, SOURCES as TIMING_SOURCES
 from .xs_touch_contract import _im4p_type
 
@@ -25,6 +26,7 @@ STAGES = {
     "hardware": ("xs-hardware-stage", "xs-hardware-inputs.json"),
     "aop": ("xs-aop-stage", "xs-aop-inputs.json"),
     "timing": ("xs-timing-stage", "xs-timing-inputs.json"),
+    "sep": ("xs-sep-stage", "xs-sep-inputs.json"),
 }
 KERNELS = {
     "peripherals": ("XS-Peripherals.macho", PERIPHERAL_SHA256),
@@ -37,6 +39,8 @@ STOCK_COMPONENTS = {
     "Multitouch": ("hardware", "D321_Multitouch.im4p",
                    HARDWARE_SHA256["D321_Multitouch.im4p"], "mtfw"),
     "AOP": ("aop", "aopfw-iphone11aop.RELEASE.im4p", AOP_SHA256, "aopf"),
+    "SEP": ("sep", "sep-firmware.d321.RELEASE.im4p",
+            SEP_SOURCES["xs"]["sep_sha256"], "sepi"),
 }
 TARGET_MANIFESTS = {
     "ipad_a12": ("ipad-BuildManifest.plist",
@@ -71,6 +75,10 @@ def _read_stage_reports(root: Path) -> dict:
         if (target.get("product_type") != XS.product_type
                 or target.get("board", "").lower() != XS.board):
             raise ValueError(f"XS stage target differs from D321AP: {role}")
+        if role == "sep" and (report.get("sep_runtime_verified") is not False
+                              or report.get("passcode_verified") is not False
+                              or report.get("stock_file_unchanged") is not True):
+            raise ValueError("XS SEP runtime or passcode status differs from reviewed offline stage")
         reports[role] = {"path": str(path), "sha256": digest(path),
                          "offline_verified": True, "boot_candidate": False}
     return reports
@@ -169,6 +177,8 @@ def audit(root: Path, output: Path) -> dict:
             "modified_kernel_apple_authorization_verified": False,
             "current_device_nonce_verified": False,
             "ios26_system_seal_verified": False,
+            "sep_runtime_verified": False,
+            "passcode_verified": False,
             "boot_candidate": False,
         },
     }
