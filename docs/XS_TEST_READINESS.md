@@ -106,6 +106,25 @@ for `iBEC.im4p`. These IM4P files are unsigned intermediates. Re-extraction
 proves container fidelity; it does not prove that the phone will authorize or
 execute them.
 
+## Stock D321AP ticket identity
+
+The reviewed XS `22H390` BuildManifest has one D321AP `Customer Erase Install`
+identity (`CPID 0x8020`, `BDID 0x0E`) and a separate upgrade identity. The
+offline selector keeps the erase identity and all 77 component records, checks
+the stock and selected plist hashes, and emits no nonce or device identifier:
+
+```sh
+PYTHONPATH=src /opt/homebrew/bin/python3 -m xr26_inspector.xs_ticket_manifest \
+  --source /path/to/xr-xs-driver-comparison/xs-BuildManifest.plist \
+  --output /path/to/xr-xs-driver-comparison/xs-ticket-manifest
+```
+
+The selected plist SHA-256 is
+`a5f46445b6fdeeeeb1407f38df433dd149c3522ea90853c25067fe246d5f21c9`.
+It describes Apple's **stock iOS 18.7.12** component digests. It is an input
+for a possible future TSS request, not a ticket for the modified iBoot, kernel
+or iOS 26 userland. No `tsschecker` was found in the current Mac `PATH`.
+
 ## Order of the first device boot experiment
 
 1. Establish a board-correct XS boot-chain and signing route. Verify the
