@@ -32,8 +32,30 @@ transplant code checks external references, relocations, chained fixups,
 fileset entries and the prelink plist before saving. The build report marks
 `offline_verified=true` and `boot_candidate=false`.
 
-This stage has not been merged into the XR `make-custom` or `flash` workflow.
+## Stock D321AP DeviceTree and touch firmware
+
+The second offline stage checks the exact XS 22H390 `BuildManifest.plist`,
+its D321AP Erase Install identity, component SHA-384 digests and raw DeviceTree
+bindings. It preserves the original `DeviceTree.d321ap.im4p` and
+`D321_Multitouch.im4p` byte for byte:
+
+```sh
+PYTHONPATH=src python3 -m xr26_inspector.xs_hardware_inputs \
+  --manifest /path/to/XS-22H390-BuildManifest.plist \
+  --dtree-im4p /path/to/DeviceTree.d321ap.im4p \
+  --dtree-raw /path/to/extracted-DeviceTree.d321ap.dtb \
+  --multitouch-im4p /path/to/D321_Multitouch.im4p \
+  --output /path/to/stock-hardware-stage
+```
+
+The checked bindings are `lcd,summit`, `display-pmu,acorn`,
+`display-generic-data,rw` and `hid-transport,k1`. The touch source is a stock
+IPSW IM4P; it is not the same container as an installed device's ticketed
+Preboot `Multitouch.img4`. The stage does not prepare a device write.
+
+Neither XS stage has been merged into the XR `make-custom` or `flash` workflow.
 Those commands retain XR identity, ticket, DeviceTree, audio and fixed APFS
-volume assumptions. The XS native touch firmware and timing/calibration data
-have not yet been staged. No XS boot, display output, touch or passcode test
-has been performed, so the raw artifact cannot establish runtime compatibility.
+volume assumptions. The staged XS touch firmware has not been tested on iOS 26;
+the XS timing and calibration data have not been staged. No XS boot, display
+output, touch or passcode test has been performed, so these offline artifacts
+cannot establish runtime compatibility.
