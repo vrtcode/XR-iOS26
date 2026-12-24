@@ -1,10 +1,15 @@
 #!/usr/bin/env python3
-"""Transplant AppleChestnutDisplayPMU and ApplePinotLCD from donor iPhone12,1 iOS 26.0.1 (23A355)
-KernelCache into host XR26 (iPad11 23A355) KernelCache, replacing unused eDP kext AppleDPDisplay.
+"""Relocate reviewed display/touch KEXTs into the iPad11 23A355 kernelcache.
+
+The XR route uses the iPhone12,1 donor. The XS peripheral route uses the
+iPhone12,3 donor, including its Summit/Acorn display and touch EEPROM KEXTs.
+Both replace the unused AppleDPDisplay slot. This does not establish that the
+resulting kernel can boot on either target.
 
 Strict fail-closed engineering:
-- Builds 1-to-1 conflict-free external symbol map from shared identical-layout kexts + exact
-  0-delta AppleARMPlatform segment mapping; fails if ANY external target is unresolved or ambiguous.
+- Builds a 1-to-1 conflict-free external symbol map from shared identical-layout KEXTs and
+  AppleARMPlatform. The XS route additionally checks the exact 23A355 IOAVFamily code/data pair
+  before using section-relative addresses. Unresolved or ambiguous external targets fail.
 - Preserves exact (vmaddr % 16) alignment for every transplanted segment.
 - Relocates every ADRP+ADD/LDR/STR pair (asserting 100% coverage & scaled alignment), every
   external B/BL branch, raw kmod_info.address pointer, inner Mach-O headers, LC_FUNCTION_STARTS,
@@ -16,17 +21,17 @@ Strict fail-closed engineering:
 from __future__ import annotations
 
 import array
+import hashlib
 import json
 import plistlib
 import re
 import struct
 from pathlib import Path
 
+from .target_profiles import TargetProfile, XR
+
 BASE_VM = 0xFFFFFFF007004000
-TARGET_KEXTS = (
-    'com.apple.driver.AppleChestnutDisplayPMU',
-    'com.apple.driver.ApplePinotLCD',
-)
+TARGET_KEXTS = XR.display_kexts
 VICTIM_KEXT = 'com.apple.driver.AppleDPDisplay'
 
 
@@ -380,12 +385,87 @@ def build_external_symbol_map(
     return ext_map, stats
 
 
-def resolve_external(addr: int, ext_map: dict[int, int], arm_segs: list[tuple]) -> tuple[int, str]:
+def verified_ioav_offset_ranges(
+    ddata: bytes, douter: dict, dfix: dict[int, list[tuple]],
+    hdata: bytes | bytearray, houter: dict, hfix: dict[int, list[tuple]],
+) -> list[tuple[str, int, int, int]]:
+    """Bridge the exact 23A355 Pro/iPad IOAVFamily layouts by segment offset.
+
+    The full text hashes pin this to the two inspected stock builds. All data
+    section bytes, fixup positions/attributes and function-start deltas must
+    also agree after removing their image-relative addresses.
+    """
+    kid = 'com.apple.iokit.IOAVFamily'
+    donor = parse_inner(ddata, douter['entries'][kid]['fileoff'])
+    host = parse_inner(hdata, houter['entries'][kid]['fileoff'])
+    names = ('__TEXT', '__TEXT_EXEC', '__DATA_CONST', '__DATA')
+    for name in names:
+        ds, hs = donor['segs'][name], host['segs'][name]
+        if (ds['vmsize'], ds['filesize']) != (hs['vmsize'], hs['filesize']):
+            raise ValueError(f'{kid} {name} sizes differ')
+        dsections = [(s['name'], s['addr'] - ds['vmaddr'], s['size'], s['flags']) for s in ds['sects']]
+        hsections = [(s['name'], s['addr'] - hs['vmaddr'], s['size'], s['flags']) for s in hs['sects']]
+        if dsections != hsections:
+            raise ValueError(f'{kid} {name} section layout differs')
+
+    text = donor['segs']['__TEXT_EXEC'], host['segs']['__TEXT_EXEC']
+    hashes = tuple(hashlib.sha256(data[seg['fileoff']:seg['fileoff'] + seg['filesize']]).hexdigest()
+                   for data, seg in ((ddata, text[0]), (hdata, text[1])))
+    if hashes != (
+        'd342fd165f74af3804d02bd5279032382a7adcdefe11de17669cc869e52c106a',
+        '6087c89250b15450460ca40afe2f8ed5a3e771105fb7c40d3cc16f5f82e5e1b2',
+    ):
+        raise ValueError(f'{kid} code differs from reviewed 23A355 pair')
+
+    for ds, hs in zip(donor['segs']['__TEXT']['sects'], host['segs']['__TEXT']['sects']):
+        if ddata[ds['offset']:ds['offset'] + ds['size']] != hdata[hs['offset']:hs['offset'] + hs['size']]:
+            raise ValueError(f'{kid} {ds["name"]} bytes differ')
+
+    def function_deltas(data: bytes | bytearray, inner: dict) -> bytes:
+        offset, size = inner['funcstarts']['vals']
+        raw = data[offset:offset + size]
+        _, after_first = decode_uleb128(raw, 0)
+        return raw[after_first:]
+
+    if function_deltas(ddata, donor) != function_deltas(hdata, host):
+        raise ValueError(f'{kid} function layout differs')
+
+    for seg_idx, name in ((2, '__DATA_CONST'), (5, '__DATA')):
+        ds, hs = donor['segs'][name], host['segs'][name]
+        df = index_fixups_by_range(dfix[seg_idx], ds['fileoff'], ds['fileoff'] + ds['filesize'])
+        hf = index_fixups_by_range(hfix[seg_idx], hs['fileoff'], hs['fileoff'] + hs['filesize'])
+        if ([(row[0] - ds['fileoff'], row[2:]) for row in df]
+                != [(row[0] - hs['fileoff'], row[2:]) for row in hf]):
+            raise ValueError(f'{kid} {name} fixup layout differs')
+        db = bytearray(ddata[ds['fileoff']:ds['fileoff'] + ds['filesize']])
+        hb = bytearray(hdata[hs['fileoff']:hs['fileoff'] + hs['filesize']])
+        for rows, base, blob in ((df, ds['fileoff'], db), (hf, hs['fileoff'], hb)):
+            for row in rows:
+                rel = row[0] - base
+                blob[rel:rel + 8] = b'\x00' * 8
+        if name == '__DATA':
+            for blob, inner in ((db, donor), (hb, host)):
+                if struct.unpack_from('<Q', blob, 0x9C)[0] != inner['segs']['__TEXT']['vmaddr']:
+                    raise ValueError(f'{kid} kmod_info address differs')
+                blob[0x9C:0xA4] = b'\x00' * 8
+        if db != hb:
+            raise ValueError(f'{kid} {name} non-fixup data differs')
+
+    return [(name, donor['segs'][name]['vmaddr'],
+             donor['segs'][name]['vmaddr'] + donor['segs'][name]['vmsize'],
+             host['segs'][name]['vmaddr'] - donor['segs'][name]['vmaddr']) for name in names]
+
+
+def resolve_external(addr: int, ext_map: dict[int, int], arm_segs: list[tuple],
+                     verified_ranges: list[tuple] = ()) -> tuple[int, str]:
     if addr in ext_map:
         return ext_map[addr], 'shared_map'
     for sname, lo, hi, delta in arm_segs:
         if lo <= addr < hi:
             return addr + delta, f'AppleARMPlatform:{sname}'
+    for sname, lo, hi, delta in verified_ranges:
+        if lo <= addr < hi:
+            return addr + delta, f'verified_IOAVFamily:{sname}'
     raise ValueError(f'Unresolved external donor target: {hex(addr)}')
 
 
@@ -476,6 +556,61 @@ def writes_reg(insn: int, reg: int) -> bool:
     return False
 
 
+def is_conditional_branch(insn: int) -> bool:
+    return ((insn & 0xFE000000) == 0x54000000
+            or (insn & 0x7E000000) in (0x34000000, 0x36000000))
+
+
+def _branch_target_index(insn: int, index: int) -> int:
+    if insn >> 26 == 0x05:  # B
+        bits, immediate = 26, insn & 0x3FFFFFF
+    elif (insn & 0x7E000000) == 0x36000000:  # TBZ/TBNZ
+        bits, immediate = 14, (insn >> 5) & 0x3FFF
+    else:  # B.cond or CBZ/CBNZ
+        bits, immediate = 19, (insn >> 5) & 0x7FFFF
+    if immediate & (1 << (bits - 1)):
+        immediate -= 1 << bits
+    return index + immediate
+
+
+def find_adrp_consumers(insns: array.array, index: int, reg: int, *,
+                        max_insns: int, allow_conditional: bool,
+                        follow_branches: bool = False) -> list[tuple]:
+    if follow_branches:
+        end = min(len(insns), index + max_insns)
+        pending = [index + 1]
+        visited = set()
+        consumers = {}
+        while pending:
+            j = pending.pop()
+            if j <= index or j >= end:
+                raise ValueError(f'ADRP x{reg} live path escapes inspected code at instruction {j}')
+            if j in visited:
+                continue
+            visited.add(j)
+            word = insns[j]
+            consumer = try_decode_adrp_consumer(word, reg)
+            if consumer is not None:
+                consumers[j] = (j, word, consumer)
+            if is_conditional_branch(word):
+                pending.extend((j + 1, _branch_target_index(word, j)))
+            elif word >> 26 == 0x05:  # B: only the branch target is reachable
+                pending.append(_branch_target_index(word, j))
+            elif not writes_reg(word, reg):
+                pending.append(j + 1)
+        return [consumers[j] for j in sorted(consumers)]
+
+    consumers = []
+    for j in range(index + 1, min(len(insns), index + max_insns)):
+        word = insns[j]
+        consumer = try_decode_adrp_consumer(word, reg)
+        if consumer is not None:
+            consumers.append((j, word, consumer))
+        if writes_reg(word, reg) and not (allow_conditional and is_conditional_branch(word)):
+            break
+    return consumers
+
+
 def outer_seg_for_vm(outer: dict, vm: int) -> str | None:
     for s in outer['segs']:
         if s['vmaddr'] <= vm < s['vmaddr'] + s['vmsize']:
@@ -516,7 +651,8 @@ def replace_xml_int_key(block: str, key: str, new_val: int) -> str:
     return new_block
 
 
-def transplant(host_path: Path, donor_path: Path, out_path: Path) -> dict:
+def transplant(host_path: Path, donor_path: Path, out_path: Path, *,
+               profile: TargetProfile = XR) -> dict:
     hdata = bytearray(host_path.read_bytes())
     ddata = donor_path.read_bytes()
 
@@ -527,6 +663,17 @@ def transplant(host_path: Path, donor_path: Path, out_path: Path) -> dict:
     dfix = walk_all_chained_fixups(ddata, douter)
 
     ext_map, map_stats = build_external_symbol_map(ddata, douter, dfix, bytes(hdata), houter, hfix)
+    target_kexts = profile.display_kexts + ((profile.touch_eeprom_kext,)
+                                           if profile.touch_eeprom_kext else ())
+    if not target_kexts or len(set(target_kexts)) != len(target_kexts):
+        raise ValueError('Target KEXT set is empty or duplicated')
+    if VICTIM_KEXT not in houter['entries']:
+        raise ValueError(f'Missing victim {VICTIM_KEXT} in host')
+    for kid in target_kexts:
+        if kid not in douter['entries'] or kid in houter['entries']:
+            raise ValueError(f'{kid} missing from donor or already present in host')
+    verified_ranges = (verified_ioav_offset_ranges(ddata, douter, dfix, hdata, houter, hfix)
+                       if profile.name == 'xs' else [])
 
     # Parse victim (AppleDPDisplay) slots in host
     dp_entry = houter['entries'][VICTIM_KEXT]
@@ -560,7 +707,7 @@ def transplant(host_path: Path, donor_path: Path, out_path: Path) -> dict:
     new_fixups_by_seg: dict[int, list[tuple[int, int, int, int, int, int, int]]] = {2: [], 5: []}
     report_kexts = {}
 
-    for kid in TARGET_KEXTS:
+    for kid in target_kexts:
         di = parse_inner(ddata, douter['entries'][kid]['fileoff'])
         alloc = {}
         for sname in ('__TEXT', '__TEXT_EXEC', '__DATA_CONST', '__DATA'):
@@ -590,8 +737,11 @@ def transplant(host_path: Path, donor_path: Path, out_path: Path) -> dict:
                 raw=raw_seg,
                 dseg=dseg,
             )
-            # Advance cursor by vmsize + 16-byte safety padding
-            step = align_up(dseg['vmsize'], 16) + 16
+            # Three XS KEXTs fit the victim's small __DATA slot only without
+            # the optional extra guard there. 16-byte rounding still keeps
+            # every allocation disjoint; the XR layout retains its old guard.
+            guard = 0 if profile.name == 'xs' and sname == '__DATA' else 16
+            step = align_up(dseg['vmsize'], 16) + guard
             cursors[sname] = (new_vm + step, new_fo + step, limit_vm)
 
         def map_internal(d_addr: int) -> int | None:
@@ -620,24 +770,26 @@ def transplant(host_path: Path, donor_path: Path, out_path: Path) -> dict:
             if (w & 0x9F000000) == 0x90000000:
                 rd = w & 0x1F
                 d_page = (d_pc & ~0xFFF) + decode_adrp_imm(w)
-                consumers = []
-                for j in range(i + 1, min(n_insns, i + 32)):
-                    wj = insns[j]
-                    c = try_decode_adrp_consumer(wj, rd)
-                    if c is not None:
-                        consumers.append((j, wj, c))
-                    if writes_reg(wj, rd):
-                        break
-                if len(consumers) != 1:
+                consumers = find_adrp_consumers(insns, i, rd,
+                    max_insns=256 if profile.name == 'xs' else 32,
+                    allow_conditional=profile.name == 'xs',
+                    follow_branches=profile.name == 'xs')
+                if not consumers or (profile.name != 'xs' and len(consumers) != 1):
                     raise ValueError(f'{kid} ADRP at {hex(d_pc)} (rd=x{rd}) has {len(consumers)} consumers: {consumers}')
-                j, wj, (kind, off, scale) = consumers[0]
-                d_tgt = d_page + off
-                h_tgt = map_internal(d_tgt)
-                if h_tgt is None:
-                    raise ValueError(f'{kid} ADRP+{kind} at {hex(d_pc)} targets external addr {hex(d_tgt)}')
-                new_page_delta = ((h_tgt & ~0xFFF) - (h_pc & ~0xFFF)) >> 12
+                relocated_consumers = []
+                for j, wj, (kind, off, scale) in consumers:
+                    d_tgt = d_page + off
+                    h_tgt = map_internal(d_tgt)
+                    if h_tgt is None:
+                        raise ValueError(f'{kid} ADRP+{kind} at {hex(d_pc)} targets external addr {hex(d_tgt)}')
+                    relocated_consumers.append((j, wj, kind, scale, h_tgt))
+                pages = {h_tgt & ~0xFFF for _, _, _, _, h_tgt in relocated_consumers}
+                if len(pages) != 1:
+                    raise ValueError(f'{kid} ADRP at {hex(d_pc)} has consumers on different host pages')
+                new_page_delta = (pages.pop() - (h_pc & ~0xFFF)) >> 12
                 insns[i] = encode_adrp(rd, new_page_delta)
-                insns[j] = reencode_adrp_consumer(wj, kind, h_tgt & 0xFFF, scale)
+                for j, wj, kind, scale, h_tgt in relocated_consumers:
+                    insns[j] = reencode_adrp_consumer(wj, kind, h_tgt & 0xFFF, scale)
                 adrp_reloc += 1
                 continue
 
@@ -673,7 +825,8 @@ def transplant(host_path: Path, donor_path: Path, out_path: Path) -> dict:
                 if tx['d_vm'] <= d_tgt < tx['d_vm'] + tx['vmsize']:
                     int_br_checked += 1
                 else:
-                    h_tgt, src_tag = resolve_external(d_tgt, ext_map, map_stats['arm_platform_segs'])
+                    h_tgt, src_tag = resolve_external(d_tgt, ext_map, map_stats['arm_platform_segs'],
+                                                       verified_ranges)
                     if outer_seg_for_vm(houter, h_tgt) != '__TEXT_EXEC':
                         raise ValueError(f'{kid} branch target {hex(h_tgt)} not in __TEXT_EXEC')
                     if src_tag != 'shared_map':
@@ -699,7 +852,8 @@ def transplant(host_path: Path, donor_path: Path, out_path: Path) -> dict:
                 new_fo = a['h_fo'] + rel
                 h_tgt = map_internal(d_tgt)
                 if h_tgt is None:
-                    h_tgt, src_tag = resolve_external(d_tgt, ext_map, map_stats['arm_platform_segs'])
+                    h_tgt, src_tag = resolve_external(d_tgt, ext_map, map_stats['arm_platform_segs'],
+                                                       verified_ranges)
                     if src_tag != 'shared_map':
                         arm_fallback_used.add((hex(d_tgt), hex(h_tgt), src_tag))
                     # Verify same outer segment class
@@ -897,7 +1051,8 @@ def transplant(host_path: Path, donor_path: Path, out_path: Path) -> dict:
     hdata[dp_pos + len(new_fse_blob) : new_hdr_end] = tail_cmds
     if new_hdr_end < old_hdr_end:
         hdata[new_hdr_end:old_hdr_end] = b'\x00' * (old_hdr_end - new_hdr_end)
-    struct.pack_into('<II', hdata, 16, houter['ncmds'] + 1, new_sizeofcmds)
+    expected_ncmds = houter['ncmds'] + len(target_kexts) - 1
+    struct.pack_into('<II', hdata, 16, expected_ncmds, new_sizeofcmds)
 
     # --- Update __PRELINK_INFO.__info XML ---
     h_pi = houter['prelink_info']
@@ -926,14 +1081,14 @@ def transplant(host_path: Path, donor_path: Path, out_path: Path) -> dict:
 
     # --- Mandatory Independent Full-File Readback Verification ---
     vouter = parse_outer(hdata)
-    if vouter['ncmds'] != houter['ncmds'] + 1:
+    if vouter['ncmds'] != expected_ncmds:
         raise ValueError('Readback ncmds mismatch')
     fse_vms = [e['vmaddr'] for e in vouter['entries_list']]
     if fse_vms != sorted(fse_vms):
         raise ValueError('Readback LC_FILESET_ENTRY is NOT sorted by vmaddr!')
     if VICTIM_KEXT in vouter['entries']:
         raise ValueError('Victim kext still present in outer entries!')
-    for kid in TARGET_KEXTS:
+    for kid in target_kexts:
         if kid not in vouter['entries']:
             raise ValueError(f'Missing {kid} in outer entries!')
         vi = parse_inner(hdata, vouter['entries'][kid]['fileoff'])
