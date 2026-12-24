@@ -125,6 +125,27 @@ It describes Apple's **stock iOS 18.7.12** component digests. It is an input
 for a possible future TSS request, not a ticket for the modified iBoot, kernel
 or iOS 26 userland. No `tsschecker` was found in the current Mac `PATH`.
 
+`xs_ticket_fetch.py` is the separate D321AP TSS path. It checks the pinned
+selected plist, requires the same XS in `usbliter8` DFU, and compares the
+returned IM4M's `CHIP`, `BORD`, `ECID` and `BNCH` with that device query. It
+does not use `tsschecker -s`: [upstream's save code](https://github.com/1Conan/tsschecker/blob/4d9a7875bb6c175e841fc0c16b6d0bcd040324f0/tsschecker/tsschecker.c#L1675-L1703)
+puts the raw APNonce in the SHSH filename. The XS path requests a printed TSS
+response without a saved blob, parses it in memory, and writes a ticket only
+after validation. Its report contains a nonce hash, never the raw value.
+
+```sh
+PYTHONPATH=src /opt/homebrew/bin/python3 -m xr26_inspector.xs_ticket_fetch \
+  --selected-manifest /path/to/xs-ticket-manifest/BuildManifest.selected.plist \
+  --irecovery /opt/homebrew/bin/irecovery \
+  --tsschecker /path/to/tsschecker \
+  --output /private/path/to/xs-ticket
+```
+
+This command makes a network request to Apple and has **not** been run on the
+connected XS. The current phone is in normal mode, and the required loader and
+`tsschecker` binary are not installed on this Mac. A returned stock ticket
+would still not prove authorization of the modified iBoot or iOS 26 runtime.
+
 ## Order of the first device boot experiment
 
 1. Establish a board-correct XS boot-chain and signing route. Verify the
