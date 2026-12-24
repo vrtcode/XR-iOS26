@@ -1,0 +1,33 @@
+# iPhone XS D321AP signing status
+
+The D321AP work currently produces three modified `23A355` raw Mach-O
+kernelcaches. Their SHA-256 values match the reviewed offline build reports,
+but no XS IMG4 or device-personalized IM4M was created for them. The XS
+`22H390` DeviceTree, Multitouch and AOP inputs remain the unmodified stock
+IM4P files. Their SHA-384 values match the D321AP `22H390` BuildManifest;
+this comparison verifies file provenance within that IPSW, not an Apple
+authorization for the modified `23A355` kernel.
+
+Run the read-only inventory against the exact stage directory:
+
+```sh
+PYTHONPATH=src python3 -m xr26_inspector.xs_signing_audit \
+  --artifacts-root /path/to/xr-xs-driver-comparison \
+  --output /path/to/xs-signing-audit.json
+```
+
+It checks the five stage reports, six staged file hashes and formats, and the
+three stock component digests against the XS manifest. It rejects an unexpected
+IMG4/IM4M in those stage directories and always reports
+`signing_gate.boot_candidate=false`. No ECID, nonce or ticket content is
+written to the report.
+
+The XR ticketing and USB boot path is hard-coded for N841AP / BDID `0x0C`.
+The XS is D321AP / BDID `0x0E`. Reusing an XR IM4M or wrapping a modified
+kernel with an existing ticket would not make that kernel Apple-authorized.
+The XR `final_containers_offline_verified` flag checks that a container can be
+read back with the supplied IM4M and payload. That round trip does not
+cryptographically establish that the IM4M authorizes the payload digest.
+Before a normal XS boot can be claimed, the exact boot payload, board identity,
+device ticket and current nonce must be validated together; the installed
+system seal and SEP compatibility are separate runtime gates.

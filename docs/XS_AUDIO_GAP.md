@@ -105,3 +105,6 @@ The source SHA-256 is
 `b2db1b944c45ace286393d4f093af92abf41f10893b8f70e09ca666736850fe9`.
 This verifies the stock IPSW component only. No ticketed installed AOP image,
 device packaging or audio runtime result is established by this stage.
+
+The current signature and ticket boundary is recorded in
+[XS signing status](XS_SIGNING_STATUS.md).
