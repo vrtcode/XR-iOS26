@@ -124,6 +124,7 @@ The selected plist SHA-256 is
 It describes Apple's **stock iOS 18.7.12** component digests. It is an input
 for a possible future TSS request, not a ticket for the modified iBoot, kernel
 or iOS 26 userland. No `tsschecker` was found in the current Mac `PATH`.
+The repository does include a bundled macOS `bin/tsschecker` wrapper.
 
 `xs_ticket_fetch.py` is the separate D321AP TSS path. It checks the pinned
 selected plist, requires the same XS in `usbliter8` DFU, and compares the
@@ -137,14 +138,16 @@ after validation. Its report contains a nonce hash, never the raw value.
 PYTHONPATH=src /opt/homebrew/bin/python3 -m xr26_inspector.xs_ticket_fetch \
   --selected-manifest /path/to/xs-ticket-manifest/BuildManifest.selected.plist \
   --irecovery /opt/homebrew/bin/irecovery \
-  --tsschecker /path/to/tsschecker \
+  --tsschecker ./bin/tsschecker \
   --output /private/path/to/xs-ticket
 ```
 
 This command makes a network request to Apple and has **not** been run on the
-connected XS. The current phone is in normal mode, and the required loader and
-`tsschecker` binary are not installed on this Mac. A returned stock ticket
-would still not prove authorization of the modified iBoot or iOS 26 runtime.
+connected XS. The current phone is in normal mode and the required
+`usbliter8ctl` loader is not present. The bundled `tsschecker` 0.439.0 help
+confirms `--print-tss-response`; its network and response behavior remain
+untested here. A returned stock ticket would still not prove authorization of
+the modified iBoot or iOS 26 runtime.
 
 ## Order of the first device boot experiment
 
