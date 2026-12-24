@@ -65,7 +65,7 @@ sites in the XS raw payload:
 | `0x2a170` | `cbz w0, 0x2a1a8` | Branch to `0x2a1a8` |
 | `0x2c850` | `mov x0, x20` | `mov x0, 0` |
 | `0x30034` | `adrp x2, 0xff000; add x2, x2, 0x3cb` | `adrp x2, 0x14d000; add x2, x2, 0x810` |
-| `0x14d810` | 96 zero bytes | The XR stage's 92-byte boot argument string and four zero bytes |
+| `0x14d810` | 96 zero bytes | The XR stage's 83-byte boot argument string and 13 zero bytes |
 
 The `0x30034` original target contains the same format string and adjacent
 strings as the XR site. The proposed replacement points at the checked zero
