@@ -86,6 +86,26 @@ no D321AP personalization, modified-kernel authorization, device execution
 result or SEP/passcode observation. The preflight's `boot_test_ready=false`
 remains correct.
 
+The separate packer checks both original D321AP IM4P hashes and their iBoot
+version, wraps the pinned raw stage with the original `ibss`/`ibec` types and
+LZFSE compression, and extracts both results again to verify their payloads:
+
+```sh
+PYTHONPATH=src /opt/homebrew/bin/python3 -m xr26_inspector.xs_iboot_pack \
+  --stage-dir /path/to/xs-iboot-stage \
+  --stock-dir /path/to/xs-stock-boot-source/22H390__iPhone11,2_4_6/Firmware/dfu \
+  --output /path/to/xs-iboot-packed \
+  --ipsw-tool /opt/homebrew/bin/ipsw
+```
+
+With `ipsw` 3.1.703 the packed SHA-256 values are
+`d645b157aa629973057e25999e2f5d6216aed2d3b6ac1a3a67e5f1817a2c208a`
+for `iBSS.im4p` and
+`1b1a689525d3e863c15328f1eecc8d31e43f8abb91b343cd064aed96570719fb`
+for `iBEC.im4p`. These IM4P files are unsigned intermediates. Re-extraction
+proves container fidelity; it does not prove that the phone will authorize or
+execute them.
+
 ## Order of the first device boot experiment
 
 1. Establish a board-correct XS boot-chain and signing route. Verify the
