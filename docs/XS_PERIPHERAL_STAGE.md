@@ -53,6 +53,43 @@ The checked bindings are `lcd,summit`, `display-pmu,acorn`,
 IPSW IM4P; it is not the same container as an installed device's ticketed
 Preboot `Multitouch.img4`. The stage does not prepare a device write.
 
+## Static panel and touch contract
+
+Run the independent contract check against the two stages and the exact stock
+kernels:
+
+```sh
+PYTHONPATH=src python3 -m xr26_inspector.xs_touch_contract \
+  --hardware-stage /path/to/stock-hardware-stage \
+  --xs-native-kernel /path/to/XS-22H390-kernelcache \
+  --ipad26-kernel /path/to/iPad11,1-23A355-kernelcache \
+  --peripheral-kernel /path/to/XS-Peripherals.macho \
+  --output /path/to/touch-contract-report
+```
+
+The checker pins all five input hashes, verifies that the D321AP DeviceTree
+`image-tag` and the stock touch IM4P type are both `mtfw`, and checks the
+`hid-transport,k1` SPI personality in the built iOS 26 kernel. It also checks
+the Summit, Acorn, touch EEPROM and Multitouch IOKit identities against stock
+XS, and verifies that the iOS 26 transport and Multitouch KEXT metadata remains
+identical to the A12 host. Its output is `xs-touch-contract.json`.
+
+An independent parse of the official iPhone 11 Pro `23A355` D421AP DeviceTree
+(IM4P SHA-256 `31187dcc596958ba4bafcfce96eb025308ac3368213a91e17ec1fd7af0433b45`;
+its SHA-384 matches the D421AP Erase Install BuildManifest entry) found these
+board differences:
+
+| DeviceTree property | Stock XS D321AP | iPhone 11 Pro D421AP |
+| --- | --- | --- |
+| `/arm-io/spi1/multi-touch` compatible | `hid-transport,k1` | `gen-mt-decider` |
+| `/arm-io/i2c3/display-pmu` | `display-pmu,acorn` | absent |
+| `/arm-io/mipi-dsim/lcd` `video-mode` | `1` | `0` |
+| Touch EEPROM `reg` first little-endian 32-bit value | `0x2560` | `0x3940` |
+
+These differences require keeping the D321AP DeviceTree. The shared
+`AppleSummitLCD` IOKit name alone does not establish that the iOS 26 driver
+handles the XS video mode and panel data at runtime.
+
 Neither XS stage has been merged into the XR `make-custom` or `flash` workflow.
 Those commands retain XR identity, ticket, DeviceTree, audio and fixed APFS
 volume assumptions. The staged XS touch firmware has not been tested on iOS 26;
