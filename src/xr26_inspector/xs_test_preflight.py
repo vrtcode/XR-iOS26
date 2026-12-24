@@ -7,7 +7,7 @@ import shutil
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import device_check, xs_sep_kext_contract, xs_signing_audit, xs_touch_contract
+from . import device_check, xs_boot_inputs, xs_sep_kext_contract, xs_signing_audit, xs_touch_contract
 from .config import save
 from .target_profiles import XS
 
@@ -26,6 +26,7 @@ def run(artifacts_root: Path, output: Path) -> dict:
     reports = {}
     errors = {}
     checks = {
+        "stock_boot_inputs": lambda: xs_boot_inputs.verify(root, root / "xs-boot-inputs.json"),
         "signing": lambda: xs_signing_audit.audit(root, root / "xs-signing-audit.json"),
         "touch": lambda: xs_touch_contract.verify(
             hardware, native, ipad, root / "xs-peripheral-stage/XS-Peripherals.macho",
@@ -45,8 +46,11 @@ def run(artifacts_root: Path, output: Path) -> dict:
     donors = signing.get("target_donor_manifests", {})
     touch = reports.get("touch", {})
     sep = reports.get("sep_kext", {})
+    stock = reports.get("stock_boot_inputs", {})
     offline_checks_passed = (
         not errors and len(signing.get("stage_reports", {})) == 7
+        and len(stock.get("components", {})) == 10
+        and stock.get("stock_inputs_verified") is True
         and touch.get("static_contract_pass") is True
         and sep.get("offline_verified") is True
         and gate.get("stock_component_manifest_digests_matched") is True
@@ -85,6 +89,7 @@ def run(artifacts_root: Path, output: Path) -> dict:
         "device": device,
         "device_ready": device.get("ready") is True,
         "offline_reports": {
+            "stock_boot_inputs": str(root / "xs-boot-inputs.json") if "stock_boot_inputs" in reports else None,
             "signing": str(root / "xs-signing-audit.json") if "signing" in reports else None,
             "touch": str(root / "xs-touch-contract/xs-touch-contract.json") if "touch" in reports else None,
             "sep_kext": str(root / "xs-sep-kext-contract.json") if "sep_kext" in reports else None,

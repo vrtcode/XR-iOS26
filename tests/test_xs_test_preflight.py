@@ -24,12 +24,17 @@ class XSTestPreflightTests(unittest.TestCase):
         touch = {"static_contract_pass": True, "boot_candidate": False}
         sep = {"offline_verified": True, "pearl": {"absent_from_ipad_host": True},
                "sep_runtime_verified": False, "boot_candidate": False}
+        stock = {"stock_inputs_verified": True,
+                 "components": {name: {} for name in (
+                     "iBSS", "iBEC", "ISP", "GFX", "ANE", "SIO", "DeviceTree",
+                     "Multitouch", "AOP", "SEP")}, "boot_candidate": False}
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             with patch("xr26_inspector.xs_test_preflight.device_check.inspect", return_value=device), \
                  patch("xr26_inspector.xs_test_preflight.xs_signing_audit.audit", return_value=signing), \
                  patch("xr26_inspector.xs_test_preflight.xs_touch_contract.verify", return_value=touch), \
-                 patch("xr26_inspector.xs_test_preflight.xs_sep_kext_contract.verify", return_value=sep):
+                 patch("xr26_inspector.xs_test_preflight.xs_sep_kext_contract.verify", return_value=sep), \
+                 patch("xr26_inspector.xs_test_preflight.xs_boot_inputs.verify", return_value=stock):
                 result = run(root, root / "xs-test-preflight.json")
             self.assertTrue(result["device_ready"])
             self.assertTrue(result["offline_checks_passed"])

@@ -10,18 +10,32 @@ PYTHONPATH=src python3 -m xr26_inspector.xs_test_preflight \
 ```
 
 It reads the live `iPhone11,2` / `18.7.12` / `22H390` identity, recomputes the
-exact-file signing audit, and reruns the panel/touch and SEP KEXT contracts.
+exact-file signing audit, verifies ten stock boot and peripheral IM4P inputs,
+and reruns the panel/touch and SEP KEXT contracts.
 Only local JSON reports are written. It never changes device mode, enters DFU,
 requests a ticket, uploads a payload, or writes phone storage.
 
 ## Observed on the connected XS
 
 The 2026-12-24 USB check identified `iPhone11,2`, board `D321AP`, iOS
-`18.7.12 (22H390)`. The three offline checks passed on the pinned artifacts.
+`18.7.12 (22H390)`. The four offline checks passed on the pinned artifacts.
 The signing audit covers seven stage reports, three modified Mach-O files,
 four unchanged stock IM4P files and two unchanged D321 timing plists. The
-native SEP IM4P matches the `SEP` digest in the stock XS manifest. These
-checks do not validate an iOS 26 runtime.
+native SEP IM4P matches the `SEP` digest in the stock XS manifest. Six more
+stock D321AP files (`iBSS`, `iBEC`, `ISP`, `GFX`, `ANE`, `SIO`) were extracted
+from the official `22H390` IPSW and independently matched to that manifest.
+Together with DeviceTree, Multitouch, AOP and SEP, the stock boot input report
+now covers ten IM4P files. The manifest marks `Multitouch` as
+`Trusted=false`; its digest still matches the extracted file. None of these
+checks validates an iOS 26 runtime or produces a boot candidate.
+
+Recheck those ten files alone:
+
+```sh
+PYTHONPATH=src python3 -m xr26_inspector.xs_boot_inputs \
+  --artifacts-root /path/to/xr-xs-driver-comparison \
+  --output /path/to/xr-xs-driver-comparison/xs-boot-inputs.json
+```
 
 The preflight reports `boot_test_ready=false` for these specific reasons:
 
@@ -55,8 +69,9 @@ alone does not remove the firmware and authorization gates.
    panel, touch, audio and later the user-session and passcode behavior.
 
 The machine-readable result is `xs-test-preflight.json`; the related reports
-are `xs-signing-audit.json`, `xs-touch-contract/xs-touch-contract.json` and
-`xs-sep-kext-contract.json` in the same artifact root.
+are `xs-boot-inputs.json`, `xs-signing-audit.json`,
+`xs-touch-contract/xs-touch-contract.json` and `xs-sep-kext-contract.json` in
+the same artifact root.
 
 Apple's [iOS 26 compatibility list](https://support.apple.com/en-us/123705)
 does not include XS. The [iPhone secure boot description](https://support.apple.com/en-afri/guide/security/secb3000f149/web)
