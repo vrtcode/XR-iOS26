@@ -36,3 +36,6 @@ cryptographically establish that the IM4M authorizes the payload digest.
 Before a normal XS boot can be claimed, the exact boot payload, board identity,
 device ticket and current nonce must be validated together; the installed
 system seal and SEP compatibility are separate runtime gates.
+
+The exact board-specific SEP inputs and the iOS 26 SEP KEXT inventory are
+recorded in [XS SEP gap](XS_SEP_GAP.md).
