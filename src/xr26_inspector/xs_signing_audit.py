@@ -36,6 +36,12 @@ STOCK_COMPONENTS = {
                    HARDWARE_SHA256["D321_Multitouch.im4p"], "mtfw"),
     "AOP": ("aop", "aopfw-iphone11aop.RELEASE.im4p", AOP_SHA256, "aopf"),
 }
+TARGET_MANIFESTS = {
+    "ipad_a12": ("ipad-BuildManifest.plist",
+                  "5cc30b2602a77c9a2e316af101fe5433dadf57bb6e300ef5f0a8a5b1d4b8cd26"),
+    "iphone11pro": ("iphone11pro-manifest/23A355__iPhone12,3_5/BuildManifest.plist",
+                    "f0b0a4d6abf1613bac9c3404c50f0e10b840dc1916188635841bf67365857876"),
+}
 
 
 def _regular(path: Path) -> Path:
@@ -114,6 +120,22 @@ def audit(root: Path, output: Path) -> dict:
         if unexpected:
             raise ValueError(f"Unreviewed IMG4/IM4M in XS offline stage: {unexpected}")
 
+    target_manifests = {}
+    for role, (relative_path, expected_hash) in TARGET_MANIFESTS.items():
+        path = _exact(root / relative_path, expected_hash)
+        donor_manifest = plistlib.loads(path.read_bytes())
+        if (donor_manifest.get("ProductVersion") != "26.0.1"
+                or donor_manifest.get("ProductBuildVersion") != "23A355"):
+            raise ValueError(f"Target donor manifest build differs: {role}")
+        products = sorted(donor_manifest.get("SupportedProductTypes", []))
+        boards = sorted({str(item.get("Info", {}).get("DeviceClass", "")).lower()
+                         for item in donor_manifest.get("BuildIdentities", [])})
+        if XS.product_type in products or XS.board in boards:
+            raise ValueError(f"Review required: target donor manifest includes XS: {role}")
+        target_manifests[role] = {"path": str(path), "sha256": expected_hash,
+                                  "build": "23A355", "supported_product_types": products,
+                                  "board_classes": boards, "supports_d321ap": False}
+
     result = {
         "target": {"product_type": XS.product_type, "board": XS.board,
                    "native_build": XS.native_build, "target_build": "23A355"},
@@ -123,8 +145,10 @@ def audit(root: Path, output: Path) -> dict:
         "stock_build_manifest": {"path": str(manifest_path),
                                  "sha256": HARDWARE_SHA256["BuildManifest.plist"],
                                  "build": XS.native_build},
+        "target_donor_manifests": target_manifests,
         "signing_gate": {
             "stock_component_manifest_digests_matched": True,
+            "target_donor_manifests_support_d321ap": False,
             "personalized_im4m_present": False,
             "modified_kernel_apple_authorization_verified": False,
             "current_device_nonce_verified": False,

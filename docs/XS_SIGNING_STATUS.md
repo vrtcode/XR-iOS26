@@ -17,8 +17,11 @@ PYTHONPATH=src python3 -m xr26_inspector.xs_signing_audit \
 ```
 
 It checks the five stage reports, six staged file hashes and formats, and the
-three stock component digests against the XS manifest. It rejects an unexpected
-IMG4/IM4M in those stage directories and always reports
+three stock component digests against the XS manifest. It also checks the
+exact `23A355` iPad A12 and iPhone 11 Pro donor manifests. Their board classes
+are `j210ap/j211ap/j217ap/j218ap` and `d421ap/d431ap`, respectively; neither
+contains `d321ap` or `iPhone11,2`. This describes these two IPSWs only. The
+auditor rejects an unexpected IMG4/IM4M in the stage directories and reports
 `signing_gate.boot_candidate=false`. No ECID, nonce or ticket content is
 written to the report.
 
