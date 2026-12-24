@@ -43,13 +43,48 @@ The preflight reports `boot_test_ready=false` for these specific reasons:
 | --- | --- |
 | iOS 26 D321AP manifest | Neither inspected `23A355` donor manifest contains `iPhone11,2` or `d321ap`. |
 | XS ticket and kernel authorization | No current XS IM4M or authorization for the modified Mach-O kernel was verified. |
-| XS boot bundle and transport | No XS candidate exists; `boot_transport.py`, `ticket_fetch.py` and the installation CLI still select XR N841AP / BDID `0x0C`. |
+| XS boot bundle and transport | An offline XS raw iBoot stage exists, but no personalized XS boot bundle exists; `boot_transport.py`, `ticket_fetch.py` and the installation CLI still select XR N841AP / BDID `0x0C`. |
 | SEP, passcode and system seal | File hashes and metadata passed; device execution, passcode behavior and the installed system seal remain untested. |
 
 The host has `idevice_id`, `ideviceinfo` and `irecovery` in `PATH`.
 `usbliter8ctl` was not found in `PATH` or the searched local application and
 workspace directories. This is a tooling observation; supplying the loader
 alone does not remove the firmware and authorization gates.
+
+## Offline XS iBoot stage
+
+The official XS `22H390` iBSS and iBEC IM4P files have different wrappers but
+extract to identical 2,192,904-byte raw payloads (SHA-256
+`b87bc04a5568b76cb43bf0d2de5455bd3d296814920bfd339473fbb9cd674f17`).
+The XR raw payload is a different file, so XR's patch offsets and bytes cannot
+be applied directly. Static alignment and disassembly found these D321AP
+sites in the XS raw payload:
+
+| XS offset | Observed instruction or region | Offline replacement |
+| --- | --- | --- |
+| `0x2a170` | `cbz w0, 0x2a1a8` | Branch to `0x2a1a8` |
+| `0x2c850` | `mov x0, x20` | `mov x0, 0` |
+| `0x30034` | `adrp x2, 0xff000; add x2, x2, 0x3cb` | `adrp x2, 0x14d000; add x2, x2, 0x810` |
+| `0x14d810` | 96 zero bytes | The XR stage's 92-byte boot argument string and four zero bytes |
+
+The `0x30034` original target contains the same format string and adjacent
+strings as the XR site. The proposed replacement points at the checked zero
+region at `0x14d810`; the XR boot argument string is inherited, not validated
+on a running XS. The builder checks the full source hash and all four original
+byte ranges, then pins the output SHA-256
+`85e0d244195306f8586ed6ccf7f737abe67eb61baafc5679a9269f902820396f`.
+It emits two raw payloads and `xs-iboot-build.json` only:
+
+```sh
+PYTHONPATH=src /opt/homebrew/bin/python3 -m xr26_inspector.xs_iboot_build \
+  --stock-dir /path/to/xs-iboot-inspection \
+  --output /path/to/xs-iboot-stage
+```
+
+This is a static patch candidate, not an IM4P/IMG4 boot bundle. The stage has
+no D321AP personalization, modified-kernel authorization, device execution
+result or SEP/passcode observation. The preflight's `boot_test_ready=false`
+remains correct.
 
 ## Order of the first device boot experiment
 
