@@ -1,6 +1,6 @@
-# iPhone XS D321AP audio dependency gap
+# iPhone XS D321AP offline audio stage
 
-This is a static inventory for the next offline hardware stage. The input
+The first section records the hardware dependency gap. The input
 kernelcaches were the exact XS `22H390`, iPad A12 `23A355`, and iPhone 11 Pro
 `23A355` files pinned in `xs_peripheral_build.py`. The D321AP paths below came
 from the round-trip-parsed stock DeviceTree pinned in `xs_hardware_inputs.py`.
@@ -23,8 +23,41 @@ The raw segment SHA-256 values are:
 | XR `22H390` | `6f3cfb19f10f40b3236052979d0ba7e62f1379bb0ec5e09c6b98b6f9eea4bce6` |
 | XS `22H390` | `6dc422613ec064bef3ff0206dac7c2e6f164f2699655507946d80d6fcf37d2e3` |
 
-The next audio build needs a new, checked XS18-to-A12 symbol map and a verified
-iOS 26 iPhone 11 Pro donor map. It must recheck the selected victim KEXTs,
-incoming references, relocation/fixup targets, audio runtime patch locations,
-and the final KEXT metadata. No XS audio transplant has been built or run in
-this repository yet; the display/touch output does not provide XS audio.
+## Built stage
+
+`xs_audio_build.py` consumes the exact output from the XS peripheral stage,
+the stock XS kernel and the iOS 26 iPhone 11 Pro kernel. It also checks the
+stock D321AP DeviceTree before selecting six unused host KEXT slots:
+
+```sh
+PYTHONPATH=src python3 -m xr26_inspector.xs_audio_build \
+  --peripheral-kernel /path/to/XS-Peripherals.macho \
+  --xs-native-kernel /path/to/XS-22H390-kernelcache \
+  --iphone11pro-kernel /path/to/iPhone12,3-23A355-kernelcache \
+  --hardware-stage /path/to/stock-hardware-stage \
+  --output /path/to/xs-audio-stage
+```
+
+The 32 XS source override addresses were derived from the XR anchors by
+comparing each owner, segment and segment-relative offset in the exact XR and
+XS `22H390` kernelcaches. All 32 target addresses remain the same in the A12
+host. The transplant uses the XS native `AppleCS42L75Audio` and iOS 26 iPhone
+11 Pro `AppleCS35L27Amp` and `AppleEmbeddedAudioResourceManager`. The builder
+pins every kernel input and its 61,997,056-byte output by SHA-256. It verifies
+that none of the six removed KEXTs has an `IONameMatch` among D321AP DeviceTree
+names, finds zero incoming chained fixups and direct `B/BL` branches from
+retained code to those victim segments, checks the relocated Mach-O/fixup and
+prelink readback, compares all
+three audio KEXT metadata records with their exact donors, and confirms that
+the previous panel/touch KEXT metadata is unchanged.
+
+The observed output SHA-256 is
+`da4ff6aefce7d76c995dacd3494a46044e3c9a3d8376e3e54830cd199e1f74ee`.
+Independent `ipsw kernel kexts --json` parsing found all three audio KEXTs,
+the six removed KEXTs absent, and no missing non-KPI bundle dependencies.
+The builder reports `offline_verified=true` and `boot_candidate=false`.
+
+This stage has no XS-specific audio runtime patches, AOP firmware packaging,
+speaker/microphone routing proof, or device audio test. The XR runtime patch
+offsets must be rederived and verified against this XS output before a boot
+candidate can be considered.

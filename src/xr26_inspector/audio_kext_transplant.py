@@ -108,6 +108,34 @@ XR18_EXPLICIT_OVERRIDES: dict[int, tuple[int, str]] = {
     0xFFFFFFF009A34B44: (0xFFFFFFF009E94814, 'IOMikeyBusFamily+0x84 (xidx 3 -> vidx 3)'),
 }
 
+# The 32 XR anchors above have the same KEXT owner, segment and segment-relative
+# offset in the exact stock XS 22H390 kernel. These six source deltas were
+# measured from the official XR and XS kernelcaches; targets remain the same
+# iPad11 23A355 addresses. xs_audio_build pins the actual source hashes.
+XS18_SOURCE_DELTAS = (
+    (0xFFFFFFF007B0FE60, 0xFFFFFFF007B1E718, 0x39A40),   # AppleEmbeddedAudio __DATA_CONST
+    (0xFFFFFFF007D3F588, 0xFFFFFFF007D452B8, 0x3BD50),   # IOMikeyBusFamily __DATA_CONST
+    (0xFFFFFFF007E08000, 0xFFFFFFF0085F4000, 0x3C000),   # kernel __TEXT_EXEC
+    (0xFFFFFFF008A72370, 0xFFFFFFF008AAC720, 0x110AF0),  # AppleEmbeddedAudio __TEXT_EXEC
+    (0xFFFFFFF0099D05F0, 0xFFFFFFF009A34AB4, 0x120780), # IOHIDFamily __TEXT_EXEC
+    (0xFFFFFFF009A34AC0, 0xFFFFFFF009A544E4, 0x120780), # IOMikeyBusFamily __TEXT_EXEC
+)
+
+
+def _xs18_override_address(xr_address: int) -> int:
+    matches = [delta for low, high, delta in XS18_SOURCE_DELTAS if low <= xr_address < high]
+    if len(matches) != 1:
+        raise ValueError(f'XR audio override has no unique XS source segment: {hex(xr_address)}')
+    return xr_address + matches[0]
+
+
+XS18_EXPLICIT_OVERRIDES: dict[int, tuple[int, str]] = {
+    _xs18_override_address(source): target
+    for source, target in XR18_EXPLICIT_OVERRIDES.items()
+}
+if len(XS18_EXPLICIT_OVERRIDES) != len(XR18_EXPLICIT_OVERRIDES):
+    raise ValueError('XS audio override source addresses collide')
+
 
 def align_up(v: int, a: int) -> int:
     return (v + a - 1) & ~(a - 1)
@@ -481,7 +509,10 @@ def build_i11_to_host_map(ddata: bytes, douter: dict, dfix: dict, hdata: bytes, 
     return ext_map, dict(matched_kexts=matched, unambiguous=len(ext_map), conflicts=sum(len(v) > 1 for v in votes.values()), exact_segs=exact_deps, xcheck=xcheck)
 
 
-def build_xr18_to_host_map(xdata: bytes, xouter: dict, xfix: dict, hdata: bytes, houter: dict, hfix: dict) -> tuple[dict[int, int], dict]:
+def build_xr18_to_host_map(xdata: bytes, xouter: dict, xfix: dict, hdata: bytes, houter: dict, hfix: dict,
+                           *, explicit_overrides: dict[int, tuple[int, str]] | None = None) -> tuple[dict[int, int], dict]:
+    if explicit_overrides is None:
+        explicit_overrides = XR18_EXPLICIT_OVERRIDES
     xfk = {si: [x[0] for x in v] for si, v in xfix.items()}
     hfk = {si: [x[0] for x in v] for si, v in hfix.items()}
     votes: dict[int, Counter] = {}
@@ -629,7 +660,7 @@ def build_xr18_to_host_map(xdata: bytes, xouter: dict, xfix: dict, hdata: bytes,
     ext_map.update(dynamic_overrides)
 
     # Apply verified explicit overrides (strictly sanity-check each owner & seg matches)
-    for xt, (ht, note) in XR18_EXPLICIT_OVERRIDES.items():
+    for xt, (ht, note) in explicit_overrides.items():
         if xt in dynamic_overrides:
             continue
         xow, xsn, _ = xowner(xt)
@@ -699,7 +730,13 @@ def get_contiguous_pool(hdata: bytes | bytearray, houter: dict, victims: list[st
     return pool
 
 
-def transplant(host_path: Path, xr18_path: Path, i11_path: Path, out_path: Path) -> dict:
+def transplant(host_path: Path, xr18_path: Path, i11_path: Path, out_path: Path,
+               *, profile: str = 'xr') -> dict:
+    if profile not in ('xr', 'xs'):
+        raise ValueError(f'Unsupported audio target profile: {profile}')
+    native_label = 'xr18' if profile == 'xr' else 'xs18'
+    phone_label = 'i11' if profile == 'xr' else 'i11pro'
+    overrides = XR18_EXPLICIT_OVERRIDES if profile == 'xr' else XS18_EXPLICIT_OVERRIDES
     hdata = bytearray(host_path.read_bytes())
     xdata = xr18_path.read_bytes()
     idata = i11_path.read_bytes()
@@ -714,12 +751,13 @@ def transplant(host_path: Path, xr18_path: Path, i11_path: Path, out_path: Path)
 
     h_linkedit = [s for s in houter['segs'] if s['name'] == '__LINKEDIT'][0]
 
-    print('Building i11 -> V58 (23A355) symbol map...')
+    print(f'Building {phone_label} -> A12 (23A355) symbol map...')
     i11_map, i11_stats = build_i11_to_host_map(idata, iouter, ifix, bytes(hdata), houter, hfix)
     print(f'  i11_map: matched={i11_stats["matched_kexts"]} unambig={i11_stats["unambiguous"]} conflicts={i11_stats["conflicts"]} xcheck={i11_stats["xcheck"]}')
 
-    print('Building XR18 -> V58 symbol map...')
-    xr_map, xr_stats = build_xr18_to_host_map(xdata, xouter, xfix, bytes(hdata), houter, hfix)
+    print(f'Building {native_label} -> A12 symbol map...')
+    xr_map, xr_stats = build_xr18_to_host_map(xdata, xouter, xfix, bytes(hdata), houter, hfix,
+                                               explicit_overrides=overrides)
     print(f'  xr_map: matched={xr_stats["matched_kexts"]} unambig={xr_stats["unambiguous_after_overrides"]} auto_conf={xr_stats["conflicts_auto_verified"]}')
 
     # Collect all victim kexts to remove and verify 0 external incoming binary refs!
@@ -994,7 +1032,7 @@ def transplant(host_path: Path, xr18_path: Path, i11_path: Path, out_path: Path)
 
         placed.append((kid, donor_tag, alloc, douter, ddata))
         report_kexts[kid] = dict(
-            donor=donor_tag,
+            donor=native_label if donor_tag == 'xr18' else phone_label,
             replaced=spec['victims'],
             text_vm=hex(alloc['__TEXT']['h_vm']),
             text_fo=hex(alloc['__TEXT']['h_fo']),
@@ -1210,16 +1248,15 @@ def transplant(host_path: Path, xr18_path: Path, i11_path: Path, out_path: Path)
     out_path.write_bytes(hdata)
     return dict(
         host_kc=str(host_path),
-        xr18_kc=str(xr18_path),
-        i11_kc=str(i11_path),
+        **{f'{native_label}_kc': str(xr18_path), f'{phone_label}_kc': str(i11_path)},
         out_kc=str(out_path),
         out_bytes=len(hdata),
         outer_ncmds=vouter['ncmds'],
         removed_victims=all_victims,
         prelink_xml_bytes=len(out_xml_b) - 1,
         prelink_free_bytes=h_pi['size'] - len(out_xml_b),
-        i11_symbol_map=dict(matched_kexts=i11_stats['matched_kexts'], unambiguous=i11_stats['unambiguous'], xcheck=i11_stats['xcheck']),
-        xr18_symbol_map=dict(matched_kexts=xr_stats['matched_kexts'], unambiguous=xr_stats['unambiguous_after_overrides'], conflicts_auto_verified=xr_stats['conflicts_auto_verified']),
+        **{f'{phone_label}_symbol_map': dict(matched_kexts=i11_stats['matched_kexts'], unambiguous=i11_stats['unambiguous'], xcheck=i11_stats['xcheck']),
+           f'{native_label}_symbol_map': dict(matched_kexts=xr_stats['matched_kexts'], unambiguous=xr_stats['unambiguous_after_overrides'], conflicts_auto_verified=xr_stats['conflicts_auto_verified'])},
         fixup_delta=fixup_delta_report,
         transplanted=report_kexts,
     )

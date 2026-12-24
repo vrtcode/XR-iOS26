@@ -97,4 +97,5 @@ the XS timing and calibration data have not been staged. No XS boot, display
 output, touch or passcode test has been performed, so these offline artifacts
 cannot establish runtime compatibility.
 
-The next kernel hardware dependency is inventoried in [XS audio gap](XS_AUDIO_GAP.md).
+The next kernel hardware dependency and its offline build are recorded in
+[XS audio stage](XS_AUDIO_GAP.md).
