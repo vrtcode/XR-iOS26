@@ -15,6 +15,7 @@ from .xs_audio_build import OUTPUT_SHA256 as AUDIO_SHA256
 from .xs_audio_runtime_build import OUTPUT_SHA256 as AUDIO_RUNTIME_SHA256
 from .xs_hardware_inputs import EXPECTED_SHA256 as HARDWARE_SHA256
 from .xs_peripheral_build import OUTPUT_SHA256 as PERIPHERAL_SHA256
+from .xs_timing_inputs import PREFIX as TIMING_PREFIX, SOURCES as TIMING_SOURCES
 from .xs_touch_contract import _im4p_type
 
 STAGES = {
@@ -23,6 +24,7 @@ STAGES = {
     "audio_runtime": ("xs-audio-runtime-stage", "xs-audio-runtime-build.json"),
     "hardware": ("xs-hardware-stage", "xs-hardware-inputs.json"),
     "aop": ("xs-aop-stage", "xs-aop-inputs.json"),
+    "timing": ("xs-timing-stage", "xs-timing-inputs.json"),
 }
 KERNELS = {
     "peripherals": ("XS-Peripherals.macho", PERIPHERAL_SHA256),
@@ -136,6 +138,19 @@ def audit(root: Path, output: Path) -> dict:
                                   "build": "23A355", "supported_product_types": products,
                                   "board_classes": boards, "supports_d321ap": False}
 
+    timing_inputs = {}
+    for role in ("xs_touch", "xs_default"):
+        filename, expected_size, expected_hash = TIMING_SOURCES[role]
+        path = _exact(root / STAGES["timing"][0] / TIMING_PREFIX / filename,
+                      expected_hash)
+        data = path.read_bytes()
+        if len(data) != expected_size or not data.startswith(b"bplist00"):
+            raise ValueError(f"XS timing format or size differs: {filename}")
+        plistlib.loads(data)
+        timing_inputs[filename] = {"path": str(path), "sha256": expected_hash,
+                                   "bytes": expected_size, "format": "binary_plist",
+                                   "native_input_preserved": True}
+
     result = {
         "target": {"product_type": XS.product_type, "board": XS.board,
                    "native_build": XS.native_build, "target_build": "23A355"},
@@ -146,12 +161,14 @@ def audit(root: Path, output: Path) -> dict:
                                  "sha256": HARDWARE_SHA256["BuildManifest.plist"],
                                  "build": XS.native_build},
         "target_donor_manifests": target_manifests,
+        "unchanged_stock_timing_inputs": timing_inputs,
         "signing_gate": {
             "stock_component_manifest_digests_matched": True,
             "target_donor_manifests_support_d321ap": False,
             "personalized_im4m_present": False,
             "modified_kernel_apple_authorization_verified": False,
             "current_device_nonce_verified": False,
+            "ios26_system_seal_verified": False,
             "boot_candidate": False,
         },
     }

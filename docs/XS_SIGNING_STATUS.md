@@ -16,8 +16,10 @@ PYTHONPATH=src python3 -m xr26_inspector.xs_signing_audit \
   --output /path/to/xs-signing-audit.json
 ```
 
-It checks the five stage reports, six staged file hashes and formats, and the
-three stock component digests against the XS manifest. It also checks the
+It checks the six stage reports, eight staged file hashes and formats, and the
+three stock component digests against the XS manifest. The two unchanged
+D321 timing plists are included as system data with
+`signing_gate.ios26_system_seal_verified=false`. It also checks the
 exact `23A355` iPad A12 and iPhone 11 Pro donor manifests. Their board classes
 are `j210ap/j211ap/j217ap/j218ap` and `d421ap/d431ap`, respectively; neither
 contains `d321ap` or `iPhone11,2`. This describes these two IPSWs only. The
