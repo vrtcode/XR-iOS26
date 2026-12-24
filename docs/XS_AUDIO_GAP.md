@@ -85,3 +85,23 @@ Both audio stages remain offline artifacts. AOP firmware packaging, actual
 speaker/microphone routing and audio on the XS have not been tested. The
 instruction matches establish byte-level reproducibility; they do not prove
 that the changed calls and object offsets behave correctly on a booted device.
+
+## Stock AOP input
+
+The XS `22H390` D321AP Erase Install manifest selects
+`Firmware/AOP/aopfw-iphone11aop.RELEASE.im4p`, while the XR manifest selects
+`aopfw-iphone11baop.RELEASE.im4p`. The exact XS file was extracted from the
+official IPSW and independently identified as IM4P type `aopf`. Its SHA-384
+matches the D321AP manifest entry. Stage the unchanged XS input with:
+
+```sh
+PYTHONPATH=src python3 -m xr26_inspector.xs_aop_inputs \
+  --manifest /path/to/XS-22H390-BuildManifest.plist \
+  --aop-im4p /path/to/aopfw-iphone11aop.RELEASE.im4p \
+  --output /path/to/xs-aop-stage
+```
+
+The source SHA-256 is
+`b2db1b944c45ace286393d4f093af92abf41f10893b8f70e09ca666736850fe9`.
+This verifies the stock IPSW component only. No ticketed installed AOP image,
+device packaging or audio runtime result is established by this stage.
