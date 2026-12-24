@@ -99,3 +99,6 @@ cannot establish runtime compatibility.
 
 The next kernel hardware dependency and its offline build are recorded in
 [XS audio stage](XS_AUDIO_GAP.md).
+
+The board-specific EventTimingProfiles comparison is recorded in
+[XS timing inputs](XS_TIMING_STAGE.md).
