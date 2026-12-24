@@ -4,8 +4,9 @@ from __future__ import annotations
 import hashlib
 from pathlib import Path
 
+from .target_profiles import TargetProfile, XR
 
-def parse_ticket(data: bytes) -> dict:
+def parse_ticket(data: bytes, profile: TargetProfile = XR) -> dict:
     found: dict[str, set[bytes]] = {name: set() for name in ("CHIP", "BORD", "ECID", "BNCH")}
 
     def children(start: int, end: int, depth: int):
@@ -57,12 +58,12 @@ def parse_ticket(data: bytes) -> dict:
     if len(values["BNCH"]) != 32:
         raise ValueError("IM4M BNCH 长度不是 32 字节")
     result = {name: int.from_bytes(values[name], "big") for name in ("CHIP", "BORD", "ECID")}
-    if (result["CHIP"], result["BORD"]) != (0x8020, 0x0C) or not result["ECID"]:
-        raise ValueError("IM4M 目标不是明确的 XR A12")
+    if (result["CHIP"], result["BORD"]) != (profile.cpid, profile.bdid) or not result["ECID"]:
+        raise ValueError(f"IM4M 目标不是明确的 {profile.name.upper()} {profile.board.upper()}")
     result["apnonce_sha256"] = hashlib.sha256(values["BNCH"]).hexdigest()
     result["ticket_sha256"] = hashlib.sha256(data).hexdigest()
     return result
 
 
-def inspect_ticket(path: Path) -> dict:
-    return parse_ticket(path.read_bytes())
+def inspect_ticket(path: Path, profile: TargetProfile = XR) -> dict:
+    return parse_ticket(path.read_bytes(), profile)

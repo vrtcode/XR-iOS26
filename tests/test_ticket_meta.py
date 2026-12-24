@@ -2,6 +2,7 @@ import hashlib
 import unittest
 
 from xr26_inspector.ticket_meta import parse_ticket
+from xr26_inspector.target_profiles import XS
 
 
 def tlv(tag, payload):
@@ -28,6 +29,20 @@ class TicketMetaTests(unittest.TestCase):
         self.assertEqual(result["apnonce_sha256"], hashlib.sha256(nonce).hexdigest())
         with self.assertRaisesRegex(ValueError, "截断"):
             parse_ticket(data[:-4])
+
+    def test_xs_ticket_requires_explicit_xs_profile(self):
+        nonce = bytes(range(32))
+        data = tlv(0x30, b"".join((
+            property_value("CHIP", 0x02, (0x8020).to_bytes(2, "big")),
+            property_value("BORD", 0x02, b"\x0e"),
+            property_value("ECID", 0x02, (321).to_bytes(8, "big")),
+            property_value("BNCH", 0x04, nonce),
+        )))
+        with self.assertRaises(ValueError):
+            parse_ticket(data)
+        result = parse_ticket(data, XS)
+        self.assertEqual((result["CHIP"], result["BORD"], result["ECID"]), (0x8020, 0x0E, 321))
+        self.assertEqual(result["apnonce_sha256"], hashlib.sha256(nonce).hexdigest())
 
 
 if __name__ == "__main__":
