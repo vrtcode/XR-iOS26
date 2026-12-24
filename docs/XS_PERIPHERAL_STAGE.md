@@ -93,7 +93,7 @@ handles the XS video mode and panel data at runtime.
 Neither XS stage has been merged into the XR `make-custom` or `flash` workflow.
 Those commands retain XR identity, ticket, DeviceTree, audio and fixed APFS
 volume assumptions. The staged XS touch firmware has not been tested on iOS 26;
-the XS timing and calibration data have not been staged. No XS boot, display
+the exact D321 timing inputs are staged separately but not deployed. No XS boot, display
 output, touch or passcode test has been performed, so these offline artifacts
 cannot establish runtime compatibility.
 

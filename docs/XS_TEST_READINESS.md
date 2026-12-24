@@ -1,0 +1,64 @@
+# iPhone XS D321AP test readiness
+
+Run the read-only preflight from the repository root while the XS is booted
+normally and paired over USB:
+
+```sh
+PYTHONPATH=src python3 -m xr26_inspector.xs_test_preflight \
+  --artifacts-root /path/to/xr-xs-driver-comparison \
+  --output /path/to/xr-xs-driver-comparison/xs-test-preflight.json
+```
+
+It reads the live `iPhone11,2` / `18.7.12` / `22H390` identity, recomputes the
+exact-file signing audit, and reruns the panel/touch and SEP KEXT contracts.
+Only local JSON reports are written. It never changes device mode, enters DFU,
+requests a ticket, uploads a payload, or writes phone storage.
+
+## Observed on the connected XS
+
+The 2026-12-24 USB check identified `iPhone11,2`, board `D321AP`, iOS
+`18.7.12 (22H390)`. The three offline checks passed on the pinned artifacts.
+The signing audit covers seven stage reports, three modified Mach-O files,
+four unchanged stock IM4P files and two unchanged D321 timing plists. The
+native SEP IM4P matches the `SEP` digest in the stock XS manifest. These
+checks do not validate an iOS 26 runtime.
+
+The preflight reports `boot_test_ready=false` for these specific reasons:
+
+| Gate | Current evidence |
+| --- | --- |
+| iOS 26 D321AP manifest | Neither inspected `23A355` donor manifest contains `iPhone11,2` or `d321ap`. |
+| XS ticket and kernel authorization | No current XS IM4M or authorization for the modified Mach-O kernel was verified. |
+| XS boot bundle and transport | No XS candidate exists; `boot_transport.py`, `ticket_fetch.py` and the installation CLI still select XR N841AP / BDID `0x0C`. |
+| SEP, passcode and system seal | File hashes and metadata passed; device execution, passcode behavior and the installed system seal remain untested. |
+
+The host has `idevice_id`, `ideviceinfo` and `irecovery` in `PATH`.
+`usbliter8ctl` was not found in `PATH` or the searched local application and
+workspace directories. This is a tooling observation; supplying the loader
+alone does not remove the firmware and authorization gates.
+
+## Order of the first device boot experiment
+
+1. Establish a board-correct XS boot-chain and signing route. Verify the
+   D321AP identity, payload digests, device ticket and current nonce together.
+   A stock iOS 26 XS IPSW is not among the inspected inputs; the official
+   iOS 26 compatibility list starts at iPhone 11.
+2. Produce an XS-specific, hash-pinned boot bundle and an XS-specific transport
+   path. Keep the installation path separate until a RAM-only boot has been
+   observed. Do not pass an XS to the current XR `flash --execute`, ticket fetch
+   or boot commands.
+3. Before any device write, verify a restorable backup and a recovery route,
+   identify the serial/USB log capture path, and record the exact input hashes.
+   The present preflight has not checked a backup or captured a boot log.
+4. On the first RAM-only attempt, record the loader result, iBoot/kernel/SEP
+   messages and whether the same device returns to stock iOS. Only then test
+   panel, touch, audio and later the user-session and passcode behavior.
+
+The machine-readable result is `xs-test-preflight.json`; the related reports
+are `xs-signing-audit.json`, `xs-touch-contract/xs-touch-contract.json` and
+`xs-sep-kext-contract.json` in the same artifact root.
+
+Apple's [iOS 26 compatibility list](https://support.apple.com/en-us/123705)
+does not include XS. The [iPhone secure boot description](https://support.apple.com/en-afri/guide/security/secb3000f149/web)
+states that iBoot verifies the kernel. The [Secure Enclave description](https://support.apple.com/en-gb/guide/security/sec59b0b31ff/web)
+describes the separate sepOS signature check.
