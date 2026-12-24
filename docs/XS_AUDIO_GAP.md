@@ -57,7 +57,31 @@ Independent `ipsw kernel kexts --json` parsing found all three audio KEXTs,
 the six removed KEXTs absent, and no missing non-KPI bundle dependencies.
 The builder reports `offline_verified=true` and `boot_candidate=false`.
 
-This stage has no XS-specific audio runtime patches, AOP firmware packaging,
-speaker/microphone routing proof, or device audio test. The XR runtime patch
-offsets must be rederived and verified against this XS output before a boot
-candidate can be considered.
+## Audio instruction stage
+
+Applying the XR ten-patch tuple to the exact XS audio output fails on its
+fifth anchor at file offset `0x208e934`. The four earlier call sites have the
+same bytes and call the same `AppleARMPlatform` address. Six subsequent XS
+load/store instructions have different source bytes; all ten file offsets and
+replacement bytes are shared with the XR stage. `xs_audio_runtime_build.py`
+checks the exact XS input SHA-256, that all ten sites lie in the CS42L75
+`__TEXT_EXEC` segment, and each before-byte sequence. It writes a
+separate offline output, reads it back and verifies that the KEXT prelink
+records and fileset entries remain unchanged:
+
+```sh
+PYTHONPATH=src python3 -m xr26_inspector.xs_audio_runtime_build \
+  --audio-kernel /path/to/XS-Peripherals-Audio.macho \
+  --output /path/to/xs-audio-runtime-stage
+```
+
+The 61,997,056-byte result has SHA-256
+`945fab508c337f90ddf5f5d2003d808aad5b4c3a0c9d04d984483cf4ec6264b3`.
+Independent `ipsw kernel kexts --json` parsing returned the same 250 KEXT
+metadata records before and after the instruction changes. The full ten
+offsets, expected bytes and replacements are in `xs-audio-runtime-build.json`.
+
+Both audio stages remain offline artifacts. AOP firmware packaging, actual
+speaker/microphone routing and audio on the XS have not been tested. The
+instruction matches establish byte-level reproducibility; they do not prove
+that the changed calls and object offsets behave correctly on a booted device.
