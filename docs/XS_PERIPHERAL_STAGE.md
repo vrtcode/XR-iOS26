@@ -96,3 +96,5 @@ volume assumptions. The staged XS touch firmware has not been tested on iOS 26;
 the XS timing and calibration data have not been staged. No XS boot, display
 output, touch or passcode test has been performed, so these offline artifacts
 cannot establish runtime compatibility.
+
+The next kernel hardware dependency is inventoried in [XS audio gap](XS_AUDIO_GAP.md).
