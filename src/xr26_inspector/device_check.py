@@ -6,15 +6,17 @@ import hashlib
 from datetime import datetime, timezone
 
 from .env_check import _which
+from .target_profiles import TargetProfile, XR
 
-EXPECTED = {"ProductType": "iPhone11,8", "ProductVersion": "18.7.12", "BuildVersion": "22H390"}
+EXPECTED = XR.lockdown_expected()
 
 
 def _run(command: list[str]) -> subprocess.CompletedProcess[str]:
     return subprocess.run(command, capture_output=True, text=True, timeout=10)
 
 
-def inspect() -> dict:
+def inspect(profile: TargetProfile = XR) -> dict:
+    expected = profile.lockdown_expected()
     id_tool = _which("idevice_id")
     info_tool = _which("ideviceinfo")
     if "未发现" in (id_tool, info_tool):
@@ -32,7 +34,7 @@ def inspect() -> dict:
     result: dict = {"device_count": 1, "ready": False,
                     "observed_at_utc": datetime.now(timezone.utc).isoformat(),
                     "udid_sha256": hashlib.sha256(identifiers[0].encode()).hexdigest()}
-    for key in EXPECTED:
+    for key in expected:
         try:
             query = _run([info_tool, "-u", identifiers[0], "-k", key])
         except (OSError, subprocess.TimeoutExpired):
@@ -43,7 +45,8 @@ def inspect() -> dict:
                                 else f"无法读取 {key}，设备未提供可用信息")
             return result
         result[key] = query.stdout.strip()
-    mismatches = [key for key, value in EXPECTED.items() if result[key] != value]
+    mismatches = [key for key, value in expected.items() if result[key] != value]
+    result["target_profile"] = profile.name
     result["ready"] = not mismatches
     result["reason"] = "机型、版本和构建号匹配" if not mismatches else "不匹配: " + ", ".join(mismatches)
     return result

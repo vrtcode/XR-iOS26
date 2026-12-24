@@ -15,14 +15,19 @@ import zipfile
 from pathlib import Path
 
 from .config import load, save
+from .target_profiles import XR, XS
 
-BOARD = {"xr": "n841ap", "ipad": frozenset({"j210ap", "j211ap", "j217ap", "j218ap"}), "phone": "n104ap"}
+BOARD = {"xr": XR.board, "xs": XS.board,
+         "ipad": frozenset({"j210ap", "j211ap", "j217ap", "j218ap"}), "phone": "n104ap"}
+DEFAULT_ROLES = ("xr", "ipad", "phone")
 COMPONENTS = {
     "xr": ("KernelCache", "AOP", "iBSS", "iBEC", "DeviceTree", "RestoreSEP", "ISP", "GFX", "ANE", "SIO"),
+    "xs": ("KernelCache", "AOP", "DeviceTree", "ISP", "AudioCodecFirmware", "Multitouch"),
     "ipad": ("KernelCache", "RestoreRamDisk", "RestoreTrustCache", "Cryptex1,SystemTrustCache", "GFX", "ANE", "SIO"),
     "phone": ("KernelCache", "StaticTrustCache", "Cryptex1,SystemTrustCache", "Cryptex1,AppTrustCache"),
 }
 RAW = {"xr": ("KernelCache", "AOP", "iBSS", "iBEC", "DeviceTree", "RestoreSEP", "ISP"),
+       "xs": ("KernelCache", "DeviceTree"),
        "ipad": ("KernelCache", "RestoreRamDisk", "RestoreTrustCache", "Cryptex1,SystemTrustCache", "GFX", "ANE", "SIO"),
        "phone": ("KernelCache", "StaticTrustCache", "Cryptex1,SystemTrustCache", "Cryptex1,AppTrustCache")}
 
@@ -123,7 +128,7 @@ def stage(config: dict, output: Path, img4_tool: Path, *, force: bool = False,
     if not img4_tool.is_file():
         raise FileNotFoundError(f"缺少 img4 解包工具: {img4_tool}")
     results = {}
-    for role in roles or tuple(COMPONENTS):
+    for role in roles if roles is not None else DEFAULT_ROLES:
         ipsw = Path(config[role]).expanduser().resolve(strict=True)
         role_dir = output / role
         results[role] = {"ipsw": str(ipsw),
@@ -158,6 +163,7 @@ def stage(config: dict, output: Path, img4_tool: Path, *, force: bool = False,
                   "iPad A12 kernel compatibility and iPhone 11 display kext transplant",
                   "XR DeviceTree disk, SEP, camera, and model configuration",
                   "SSH maintenance ramdisk and device tools",
-                  "XR26 disk trustcache and ticketed IMG4 containers"]}
+                  "XR26 disk trustcache and ticketed IMG4 containers"] if "xr" in results else
+                  ["XS kernel, DeviceTree, and peripheral compatibility remain unverified"]}
     save(output / "source-inputs.json", report)
     return report
